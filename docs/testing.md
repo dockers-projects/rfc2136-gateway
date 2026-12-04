@@ -12,3 +12,6 @@ Commands: `go mod tidy`, `make test race vet coverage`. Coverage target 90% is a
 ## Status at packaging
 
 GitHub Actions verified the initial unit/race tests and dependency lock. The security refresh uses Go 1.27.4 and an updated, verified dependency lock. See the latest workflow runs for results. No live Kubernetes deployment performed.
+
+
+The original multi-TXT smoke script remains unchanged and is only suitable for a compatible provider with limit 64. For the default single-active policy run `make -C lab single`; the independent E2E workflow requires this scenario and real issuance/renewal. See [ADR-0001](adr/0001-single-active-txt-per-owner.md).

@@ -22,7 +22,7 @@ Gateway отвечает NOERROR после успешной записи жел
 ## 0. Обязательные предпосылки
 
 - Существующая CRD `dnsendpoints.externaldns.k8s.io` (v1alpha1), источник `crd` у ExternalDNS, namespace `acme-dns-gateway` должен быть в области наблюдения.
-- ExternalDNS должен обрабатывать TXT (сохранить существующие managed-record-types), обеспечивать удаление и несколько TXT одного имени. `--policy=sync` — типичный вариант, но **не менять глобальную политику на действующем ExternalDNS без аудита**. Проверить domain/annotation/label filters, TXT ownership registry, доступ к backend и конфликт с другими DNS-объектами.
+- ExternalDNS должен обрабатывать TXT (сохранить существующие managed-record-types) и обеспечивать удаление. По умолчанию Gateway допускает один активный TXT на owner; multi-TXT нужен только для режима с увеличенным лимитом. `--policy=sync` — типичный вариант, но **не менять глобальную политику на действующем ExternalDNS без аудита**. Проверить domain/annotation/label filters, TXT ownership registry, доступ к backend и конфликт с другими DNS-объектами.
 - Нужна отдельная разрешённая тестовая зона/имя, для которой работает SOA discovery и TXT доступен из DNS-контура cert-manager и ACME PKI. `DNS_ZONE` — именно SOA-зона, которую находит cert-manager, не произвольный суффикс.
 - Один owner закреплён за одним кластером/писателем DNSEndpoint. Если несколько кластеров обновляют общий DNS owner, нужна глобальная координация; эта версия её не обеспечивает.
 - Не использовать внешний PKI для PoC без разрешения; начинать с DNS-only тестов и ACME staging/test CA.
@@ -117,13 +117,16 @@ kubectl -n acme-dns-gateway logs deploy/gateway -f
 Ссылки: https://github.com/cert-manager/cert-manager/blob/master/pkg/issuer/acme/dns/rfc2136/rfc2136.go ; https://github.com/miekg/dns ; https://kubernetes-sigs.github.io/external-dns/latest/docs/sources/crd/
 
 
-## 4. Полный CRUD v0.3.0
+## 4. CRUD v0.3.0 и ограничение Single Active TXT
+
+[ADR-0001](docs/adr/0001-single-active-txt-per-owner.md): `MAX_TXT_RECORDS_PER_OWNER` (Helm `config.maxTxtRecordsPerOwner`) по умолчанию `1`, допустимо `1..64`. Если итоговый набор превышает лимит, UPDATE получает `SERVFAIL` (`owner_busy`), не меняя CRD. Для нескольких TXT требуется совместимый DNS provider и явно заданный лимит. ExternalDNS CoreDNS provider 0.21.0–0.24.0 не поддерживает публикацию нескольких targets одного endpoint. Перед снижением лимита очистить прежние multi-target объекты штатным Cleanup.
+
 
 Один разрешённый owner = один DNSEndpoint с набором TXT. CREATE и UPDATE ADD добавляют уникальное значение; READ выполняется через Kubernetes API для желаемого состояния и через реальный DNS для опубликованного; замена A на C выполняется одним UPDATE с delete конкретного A и add C; DELETE удаляет конкретное значение и после последнего — объект CRD. Все операции одного запроса над одним owner применяются одной мутацией CRD. Нет compare-and-swap prerequisites RFC2136, поэтому это не условная транзакция между несколькими DNS-клиентами. Удаление целого RRset через Class ANY намеренно запрещено. TTL остаётся 60 секунд. Успешная запись CRD не гарантирует синхронное изменение DNS или кэшей.
 
 ### Автоматизированный smoke-тест
 
-`scripts/smoke-crud.sh` требует bash, kubectl, python3, openssl, dig, nsupdate (обычно пакет bind9-dnsutils или bind9-utils в Debian/Ubuntu). Укажите только изолированное разрешённое тестовое имя, исключите одновременные challenge, подготовьте BIND-format TSIG keyfile с правами 0600. Не передавайте ключ через аргумент `-y` и не сохраняйте его в Git. Запускать из разрешённого сетевого контура или через локальный TCP port-forward к Service (например, `kubectl -n acme-dns-gateway port-forward svc/gateway 1053:53`). Проверка требует доступного корпоративного resolver. Пример для локального port-forward:
+`scripts/smoke-crud.sh` — неизменённый тест полного multi-TXT CRUD для совместимого backend с лимитом 64. Для рабочего режима 1 используйте `make -C lab single`. Скрипт требует bash, kubectl, python3, openssl, dig, nsupdate (обычно пакет bind9-dnsutils или bind9-utils в Debian/Ubuntu). Укажите только изолированное разрешённое тестовое имя, исключите одновременные challenge, подготовьте BIND-format TSIG keyfile с правами 0600. Не передавайте ключ через аргумент `-y` и не сохраняйте его в Git. Запускать из разрешённого сетевого контура или через локальный TCP port-forward к Service (например, `kubectl -n acme-dns-gateway port-forward svc/gateway 1053:53`). Проверка требует доступного корпоративного resolver. Пример для локального port-forward:
 
 ```bash
 CONFIRM_DEDICATED_TEST=yes \

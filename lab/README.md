@@ -80,16 +80,20 @@ Prometheus, Grafana, Kuberhealthy, AdmissionPolicy and NetworkPolicy are exclude
   absence of CRD, DNS TXT and etcd child keys after cleanup.
 - Renewal: cmctl renew, strictly greater revision and changed serial; same
   validations. Pebble authorization reuse is disabled.
-- TXT CRUD: the existing scripts/smoke-crud.sh with an independent test owner,
-  genuine nsupdate, API reads and actual external DNS queries. Multiple values
-  are mandatory, not silently reduced to one.
-- Both issuance and CRUD are attempted independently, renewal requires initial issuance.
+- Single-owner TXT: genuine nsupdate, API reads and DNS queries; reject an atomic
+  multi-value CREATE and competing ADD with SERVFAIL, preserve active TXT, ignore
+  unrelated/stale DELETE, release owner on cleanup and allow the next ADD.
+- Issuance and single-owner checks are attempted independently; renewal requires initial issuance.
+- The original multi-TXT diagnostic remains available via make smoke and is unchanged.
+  It requires a verified multi-TXT backend and an explicitly raised limit (64).
 
 ExternalDNS v0.21.0 uses the CoreDNS provider and the noop registry ONLY because
 this is a dedicated, disposable TXT-only zone. Its implementation can lose
-multiple targets (Targets[0]); this is a real compatibility issue that should
-fail the CRUD test. Also, etcd client/server compatibility is tested, not assumed.
-No provider patch or fake records are used to make the test pass.
+multiple targets (Targets[0]); this is the known incompatibility reproduced in run
+47391886619. [ADR-0001](../docs/adr/0001-single-active-txt-per-owner.md) limits
+one active TXT per owner in the runtime and lab; the required E2E checks rejection
+rather than falsely claiming multi-TXT publication. No provider patch or fake
+records are used. The direct two-child CoreDNS probe is unchanged.
 
 The separate Integration E2E lab workflow builds this exact commit, runs all
 tests, collects sanitized component diagnostics and destroys the lab on success

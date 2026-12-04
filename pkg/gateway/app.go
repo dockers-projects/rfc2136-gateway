@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +38,14 @@ func Run() {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
+	maxTxtRecordsPerOwner := 1
+	if raw := strings.TrimSpace(os.Getenv("MAX_TXT_RECORDS_PER_OWNER")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxTargets {
+			fatal("invalid_max_txt_records_per_owner")
+		}
+		maxTxtRecordsPerOwner = n
+	}
 	zone := canonical(mustEnv("DNS_ZONE"))
 	key := canonical(mustEnv("TSIG_KEY_NAME"))
 	secret := mustEnv("TSIG_SECRET")
@@ -67,7 +76,9 @@ func Run() {
 	g := &gateway{
 		metrics: met, zone: zone, key: key, owners: owners,
 		store: &kubeStore{
-			resource: client.Resource(gvr).Namespace(mustEnv("POD_NAMESPACE")), metrics: met,
+			resource:              client.Resource(gvr).Namespace(mustEnv("POD_NAMESPACE")),
+			metrics:               met,
+			maxTxtRecordsPerOwner: maxTxtRecordsPerOwner,
 		},
 		slots: make(chan struct{}, 16),
 	}
@@ -100,7 +111,8 @@ func Run() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("gateway_started", "version", version, "owner_count", len(owners),
-		"namespace", os.Getenv("POD_NAMESPACE"), "listen", addr)
+		"namespace", os.Getenv("POD_NAMESPACE"), "listen", addr,
+		"max_txt_records_per_owner", maxTxtRecordsPerOwner)
 	failed := false
 	select {
 	case <-ctx.Done():

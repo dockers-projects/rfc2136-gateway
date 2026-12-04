@@ -5,6 +5,7 @@ image:
   pullPolicy: Always
 config:
   logLevel: info
+  maxTxtRecordsPerOwner: 1
   dnsZone: test.example.
   allowedOwners: _acme-challenge.test.example.
   tsigKeyName: acme-gateway.

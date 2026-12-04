@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -20,10 +21,26 @@ import (
 var gvr = schema.GroupVersionResource{Group: "externaldns.k8s.io", Version: "v1alpha1", Resource: "dnsendpoints"}
 
 const managedLabel = "rfc2136-gateway.example.org/managed"
+const maxTargets = 64
+
+var errOwnerBusy = errors.New("owner TXT limit reached")
 
 type kubeStore struct {
-	resource dynamic.ResourceInterface
-	metrics  *metrics
+	resource              dynamic.ResourceInterface
+	metrics               *metrics
+	maxTxtRecordsPerOwner int
+}
+
+// A zero-valued store retains the full CRUD capacity. Run configures the
+// deployment limit explicitly; the runtime default is one.
+func (s *kubeStore) checkTargetLimit(values []string) error {
+	if len(values) > maxTargets {
+		return fmt.Errorf("too many targets")
+	}
+	if s.maxTxtRecordsPerOwner > 0 && len(values) > s.maxTxtRecordsPerOwner {
+		return errOwnerBusy
+	}
+	return nil
 }
 
 func objectName(owner string) string {
@@ -84,7 +101,7 @@ func readValues(obj *unstructured.Unstructured, owner string) ([]string, error) 
 	if e != nil || !ok {
 		return nil, fmt.Errorf("invalid targets")
 	}
-	if len(vs) > 64 {
+	if len(vs) > maxTargets {
 		return nil, fmt.Errorf("too many targets")
 	}
 	for _, v := range vs {
@@ -124,8 +141,8 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 			if len(values) == 0 {
 				return nil
 			}
-			if len(values) > 64 {
-				return fmt.Errorf("too many targets")
+			if err := s.checkTargetLimit(values); err != nil {
+				return err
 			}
 			obj = &unstructured.Unstructured{Object: map[string]interface{}{
 				"apiVersion": "externaldns.k8s.io/v1alpha1", "kind": "DNSEndpoint",
@@ -151,8 +168,8 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 				return readErr
 			}
 			values := transform(old, ops)
-			if len(values) > 64 {
-				return fmt.Errorf("too many targets")
+			if err := s.checkTargetLimit(values); err != nil {
+				return err
 			}
 			if slices.Equal(old, values) && len(values) > 0 {
 				return nil

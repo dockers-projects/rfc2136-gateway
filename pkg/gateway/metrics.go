@@ -124,6 +124,8 @@ func apiResult(err error) string {
 	switch {
 	case err == nil:
 		return resultSuccess
+	case errors.Is(err, errOwnerBusy):
+		return "owner_busy"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	case errors.Is(err, context.DeadlineExceeded), apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):

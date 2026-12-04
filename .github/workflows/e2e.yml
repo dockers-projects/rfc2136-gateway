@@ -98,9 +98,9 @@ jobs:
       - name: Real ACME renewal
         if: steps.issue.outcome == 'success'
         run: make -C lab renew
-      - name: TXT CRUD including multiple values
+      - name: Single active TXT per owner (ADR-0001)
         if: always() && steps.up.outcome == 'success'
-        run: make -C lab smoke
+        run: make -C lab single
       - name: Collect diagnostics
         if: always()
         run: |

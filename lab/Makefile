@@ -1,6 +1,6 @@
-.PHONY: help prepare up down status logs test smoke issue renew
+.PHONY: help prepare up down status logs test smoke single issue renew
 help:
-	@printf '%s\n' 'prepare: cache images/chart/airgap archive and build Gateway' 'up: create isolated lab' 'down: delete only this lab' 'status / logs: inspect lab' 'test: issuance + renewal + TXT CRUD' 'issue / renew / smoke: individual tests'
+	@printf '%s\n' 'prepare: cache images/chart/airgap archive and build Gateway' 'up: create isolated lab' 'down: delete only this lab' 'status / logs: inspect lab' 'test: issuance + renewal + single-owner TXT' 'issue / renew / single: individual tests' 'smoke: legacy multi-TXT diagnostic (requires compatible backend and limit 64)'
 prepare:
 	@bash scripts/prepare.sh
 up:
@@ -15,6 +15,8 @@ test:
 	@bash tests/test.sh
 smoke:
 	@bash tests/crud.sh
+single:
+	@bash tests/single-owner.sh
 issue:
 	@bash tests/issuance.sh issue
 renew:
