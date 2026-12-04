@@ -21,7 +21,8 @@ The isolated etcd has no authentication; do not expose this lab to untrusted net
 
 ## Requirements
 
-Docker Engine (or Docker Desktop), Compose v2, k3d, kubectl, Helm, cmctl, Bash,
+Docker Engine/CLI 28+ (API 1.48+; or corresponding Docker Desktop), Compose v2,
+k3d, kubectl, Helm, cmctl, Bash,
 Python 3, OpenSSL, curl, dig, nsupdate, make. CI installs pinned CLI tools.
 Linux amd64 is the reference platform; ARM/macOS is not verified. The historical
 etcd image runs as linux/amd64 by default. Allow several GB of RAM/disk.
@@ -39,6 +40,11 @@ network, set LAB_SUBNET to another free private IPv4 /24 before up.
 The initial preparation downloads pinned image tags, a cert-manager Helm chart and
 a SHA-256-verified K3s airgap image archive, and builds the Gateway from the
 current source and committed go.sum. It does not publish an image or need a PAT.
+The lab builds a single-platform Gateway image without OCI attestations (lab only).
+Each workload image is exported for the node architecture, imported directly via
+containerd and checked through CRI before installation. This avoids false-success
+reports from k3d image import and partial multi-platform image archives.
+Production image build and security workflows are unchanged.
 The lab has a unique Docker project/network and kubeconfig under .state; the
 default kubeconfig is never changed. Only loopback ports are published.
 The generated TSIG key and test TLS keys are not committed or uploaded as artifacts.

@@ -2,6 +2,10 @@
 source "$(dirname "$0")/common.sh"
 need docker helm curl openssl awk tar
 docker info >/dev/null
+# Platform-filtered save requires Docker API 1.48+ (Engine 28+).
+if ! docker image save --help | grep -q -- "--platform"; then
+  die "Docker Engine/CLI 28+ required for platform-specific image export"
+fi
 mkdir -p "$CACHE"
 arch=$(docker info --format '{{.Architecture}}')
 case "$arch" in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die "Unsupported Docker architecture $arch";; esac
@@ -49,7 +53,8 @@ if [[ "$offline" == 1 ]]; then
 else
   # Only build inputs: never copy lab state, generated credentials, or cache into Docker context.
   tar -C "$ROOT" -cf - gateway.Dockerfile go.mod go.sum cmd pkg |
-    docker build -f gateway.Dockerfile -t "$GATEWAY_IMAGE" -
+    docker build --platform "linux/$arch" --provenance=false --sbom=false \
+      -f gateway.Dockerfile -t "$GATEWAY_IMAGE" -
 fi
 printf '%s\n' "$airgap" > "$CACHE/airgap-path"
 log 'Preparation complete'

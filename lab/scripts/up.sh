@@ -71,7 +71,23 @@ server=$(k version -o json | python3 -c 'import json,sys; print(json.load(sys.st
 [[ "$server" == "v$KUBERNETES_VERSION+k3s1" ]] || die "Unexpected Kubernetes version: $server"
 images=("$GATEWAY_IMAGE" "$EXTERNAL_DNS_IMAGE")
 while IFS= read -r image; do images+=("$image"); done < "$CACHE/cm-images.txt"
-k3d image import -c "$PROJECT" "${images[@]}"
+# k3d 5.8.3 can report success even when ctr import fails. Import one
+# platform and one image at a time; require an actual CRI image record.
+node="k3d-$PROJECT-server-0"
+arch=$(k get node "$node" -o jsonpath='{.status.nodeInfo.architecture}')
+case "$arch" in amd64|arm64) ;; *) die "Unsupported node architecture: $arch";; esac
+platform="linux/$arch"
+for image in "${images[@]}"; do
+  log "Importing $image ($platform)"
+  if ! docker image save --platform "$platform" "$image" |
+    docker exec -i "$node" k3s ctr -n k8s.io images import --platform "$platform" -; then
+    die "Containerd import failed: $image ($platform)"
+  fi
+  docker exec "$node" k3s crictl inspecti "$image" >/dev/null ||
+    die "Image not visible through CRI: $image"
+  log "PASS: CRI image available: $image"
+done
+log 'PASS: all workload images imported and verified'
 k create namespace "$NS"
 k create namespace cert-manager
 k apply -f "$LAB/manifests/external-dns/crd.yaml"
