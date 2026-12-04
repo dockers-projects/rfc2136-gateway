@@ -1,6 +1,6 @@
 replicaCount: 1
 image:
-  repository: docker.io/bakaut/rfc2136-gateway
+  repository: ghcr.io/dockers-projects/rfc2136-gateway
   tag: "main"
   pullPolicy: Always
 config:

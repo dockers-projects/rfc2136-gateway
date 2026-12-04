@@ -1,4 +1,4 @@
-REPO ?= docker.io/bakaut
+REPO ?= ghcr.io/dockers-projects
 PRJ ?= rfc2136-gateway
 GATEWAY ?= gateway
 TAG ?= main

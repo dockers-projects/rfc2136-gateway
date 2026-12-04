@@ -18,7 +18,7 @@ concurrency:
 env:
   GOTOOLCHAIN: local
   GOFLAGS: -mod=readonly
-  IMAGE_NAME: docker.io/bakaut/rfc2136-gateway
+  IMAGE_NAME: ghcr.io/dockers-projects/rfc2136-gateway
   BUILDER_IMAGE: golang:1.27.4-bookworm
 
 jobs:
@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,19 +70,14 @@ jobs:
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             -f gateway.Dockerfile -t "gateway-ci:$GITHUB_SHA" .
-      - name: Publish image to Docker Hub
+      - name: Publish image to GitHub Container Registry
         env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME || 'bakaut' }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$DOCKERHUB_TOKEN" ]]; then
-            echo "::error::Set repository Actions secret DOCKERHUB_TOKEN with Docker Hub write access."
-            exit 1
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
-          trap 'docker logout docker.io >/dev/null' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
           push_tag() {
             docker tag "gateway-ci:$GITHUB_SHA" "$IMAGE_NAME:$1"
             docker push "$IMAGE_NAME:$1"
@@ -107,4 +103,7 @@ jobs:
           cfg=$(mktemp -d)
           trap 'rm -rf "$cfg"' EXIT
           printf '{"auths":{}}\n' > "$cfg/config.json"
-          docker --config "$cfg" pull "$IMAGE_NAME:sha-$GITHUB_SHA"
+          if ! docker --config "$cfg" pull "$IMAGE_NAME:sha-$GITHUB_SHA"; then
+            echo "::error::GHCR anonymous pull failed. Verify the package is public and linked to this repository."
+            exit 1
+          fi

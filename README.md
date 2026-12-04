@@ -163,12 +163,12 @@ curl -fsS http://127.0.0.1:8080/metrics
 
 Документация: [архитектура](docs/architecture.md), [Mermaid sequence](docs/sequence.md), [метрики и логи](docs/metrics.md), [тестирование](docs/testing.md).
 
-## GitHub Actions / Docker Hub
+## GitHub Actions / GitHub Container Registry
 
 Two independent workflows:
 
 - **Test and publish image** (`ci.yml`): locked dependencies, unit tests with
-  coverage, race tests, then Docker build and Docker Hub publication on `main` or a
+  coverage, race tests, then Docker build and GHCR publication on `main` or a
   `vX.Y.Z` tag. The publish job depends only on the test job. Pull requests
   run tests without publication. No security scan or lint dependency.
 - **Security build** (`security.yml`): vet, lint, govulncheck (source and runtime
@@ -178,7 +178,7 @@ Two independent workflows:
   The security image is built separately from the same commit and dependency
   lock; it is not proof of scanning the exact published digest.
 
-The published image is `docker.io/bakaut/rfc2136-gateway`. Tags:
+The published image is `ghcr.io/dockers-projects/rfc2136-gateway`. Tags:
 `sha-<full commit SHA>`, `main`, and the numeric version for a `vX.Y.Z` tag.
-No `latest` tag. Set the repository Actions secret `DOCKERHUB_TOKEN` to a Docker Hub access token with write access; the username defaults to `bakaut` and can be overridden with `DOCKERHUB_USERNAME` (secret or variable). A separate runner verifies anonymous pull after publishing. For production,
+No `latest` tag. Publication uses the built-in `GITHUB_TOKEN` with `packages: write` on the publish job only. No external registry credentials are required. The GHCR package must be linked to this repository and grant Actions write access; to pull anonymously, its visibility must be Public (package settings). Existing packages can require explicit access configuration. A separate runner with a clean Docker configuration verifies anonymous pull of the exact commit tag after publishing. For production,
 review the security workflow and independently verify the deployed image digest.
