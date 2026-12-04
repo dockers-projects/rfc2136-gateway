@@ -1,0 +1,51 @@
+services:
+  etcd:
+    image: ${ETCD_IMAGE}
+    # The historic image is tested on Linux amd64. Override on a compatible ARM image.
+    platform: ${ETCD_PLATFORM:-linux/amd64}
+    command:
+      - --name=lab-etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+    environment:
+      ETCDCTL_API: "3"
+    volumes:
+      - data:/etcd-data
+    networks:
+      lab:
+        ipv4_address: ${ETCD_IP}
+  coredns:
+    image: ${COREDNS_IMAGE}
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./configs/coredns/Corefile:/etc/coredns/Corefile:ro
+    ports:
+      - "127.0.0.1::53/udp"
+      - "127.0.0.1::53/tcp"
+    networks:
+      lab:
+        ipv4_address: ${DNS_IP}
+    depends_on: [etcd]
+  pebble:
+    image: ${PEBBLE_IMAGE}
+    command: ["-config", "/lab/pebble.json", "-dnsserver", "${DNS_IP}:53"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_AUTHZREUSE: "0"
+    volumes:
+      - ./configs/pebble/pebble.json:/lab/pebble.json:ro
+      - ${STATE_DIR}/pki:/lab/pki:ro
+    ports:
+      - "127.0.0.1::14000"
+      - "127.0.0.1::15000"
+    networks:
+      lab:
+        ipv4_address: ${PEBBLE_IP}
+    depends_on: [coredns]
+volumes:
+  data:
+networks:
+  lab:
+    external: true
+    name: ${NETWORK}

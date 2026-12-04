@@ -1,0 +1,8 @@
+lab.example.test:53 {
+    errors
+    log
+    etcd {
+        path /rdnsv3
+        endpoint http://etcd:2379
+    }
+}

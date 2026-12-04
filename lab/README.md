@@ -1,0 +1,91 @@
+# RFC2136 integration lab
+
+One minimal, disposable lab. No production cluster, DNS or PKI access is required.
+
+| Component | Fixed version |
+|---|---|
+| Kubernetes / K3s | 1.32.13 / v1.32.13+k3s1 |
+| External CoreDNS | 1.9.2 |
+| External etcd server | 3.4.9 |
+| ExternalDNS | v0.21.0 |
+| cert-manager | v1.20.5 |
+| Pebble | v2.8.0 |
+| k3d | v5.8.3 |
+| Helm | v3.18.6 |
+| cmctl | v2.6.2 |
+
+All versions and image names live in versions.env. The etcdctl bundled with the etcd
+3.4.9 image is used. K3s' internal cluster DNS is separate from the external CoreDNS.
+Old versions are intentional compatibility fixtures, not a production recommendation.
+The isolated etcd has no authentication; do not expose this lab to untrusted networks.
+
+## Requirements
+
+Docker Engine (or Docker Desktop), Compose v2, k3d, kubectl, Helm, cmctl, Bash,
+Python 3, OpenSSL, curl, dig, nsupdate, make. CI installs pinned CLI tools.
+Linux amd64 is the reference platform; ARM/macOS is not verified. The historical
+etcd image runs as linux/amd64 by default. Allow several GB of RAM/disk.
+The default private Docker subnet is 172.30.251.0/24. If it overlaps an existing
+network, set LAB_SUBNET to another free private IPv4 /24 before up.
+
+## Lifecycle
+
+    make -C lab up
+    make -C lab status
+    make -C lab test
+    make -C lab logs
+    make -C lab down
+
+The initial preparation downloads pinned image tags, a cert-manager Helm chart and
+a SHA-256-verified K3s airgap image archive, and builds the Gateway from the
+current source and committed go.sum. It does not publish an image or need a PAT.
+The lab has a unique Docker project/network and kubeconfig under .state; the
+default kubeconfig is never changed. Only loopback ports are published.
+The generated TSIG key and test TLS keys are not committed or uploaded as artifacts.
+The cache remains after down. Failed up retains state for diagnostics and cleanup.
+
+For cached operation run make prepare while online, then LAB_OFFLINE=1 make up.
+This skips explicit downloads/build and imports cached images; it has not been
+verified with all network access disabled. Images and charts are pinned by tag
+rather than digest, except the downloaded K3s archive checksum. A fresh setup
+needs public registries and release downloads, not corporate services.
+
+## End-to-end flow
+
+    cert-manager (K3s)
+       -> RFC2136 / TSIG -> Gateway -> Kubernetes DNSEndpoint
+       -> ExternalDNS -> etcd /rdnsv3 (Compose)
+       -> external CoreDNS 1.9.2 (Compose)
+       -> Pebble ACME DNS-01 validation (Compose)
+       -> cert-manager -> TLS Secret (K3s)
+
+Pebble's HTTPS transport CA is generated per lab and supplied to ClusterIssuer
+caBundle. Its independent certificate-signing root is retrieved over verified
+HTTPS. No skipTLSVerify, fake DNS responder or external ACME service is used.
+The Gateway chart is the existing chart, deployed with a locally built image.
+Prometheus, Grafana, Kuberhealthy, AdmissionPolicy and NetworkPolicy are excluded.
+
+## Tests
+
+- Bootstrap probes actual etcd child keys with two TXT values to verify the
+  CoreDNS 1.9.2 recursive lookup fix; the probe is removed before ExternalDNS starts.
+- Initial certificate: Ready revision, trusted signature/chain, hostname,
+  certificate/private-key match, new successful Gateway ADD and DELETE, and
+  absence of CRD, DNS TXT and etcd child keys after cleanup.
+- Renewal: cmctl renew, strictly greater revision and changed serial; same
+  validations. Pebble authorization reuse is disabled.
+- TXT CRUD: the existing scripts/smoke-crud.sh with an independent test owner,
+  genuine nsupdate, API reads and actual external DNS queries. Multiple values
+  are mandatory, not silently reduced to one.
+- Both issuance and CRUD are attempted independently, renewal requires initial issuance.
+
+ExternalDNS v0.21.0 uses the CoreDNS provider and the noop registry ONLY because
+this is a dedicated, disposable TXT-only zone. Its implementation can lose
+multiple targets (Targets[0]); this is a real compatibility issue that should
+fail the CRUD test. Also, etcd client/server compatibility is tested, not assumed.
+No provider patch or fake records are used to make the test pass.
+
+The separate Integration E2E lab workflow builds this exact commit, runs all
+tests, collects sanitized component diagnostics and destroys the lab on success
+or failure. Existing publication and security workflows remain independent.
+A successful single-name issuance does not certify multi-TXT support.

@@ -1,0 +1,98 @@
+name: Integration E2E lab
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main]
+    paths:
+      - 'lab/**'
+      - 'chart/**'
+      - 'pkg/**'
+      - 'cmd/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'gateway.Dockerfile'
+      - 'scripts/smoke-crud.sh'
+      - '.github/workflows/e2e.yml'
+permissions:
+  contents: read
+concurrency:
+  group: gateway-e2e-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned lab tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          source lab/versions.env
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bind9-dnsutils bind9-utils
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cd "$tmp"
+          fetch(){ curl -fL --retry 3 --connect-timeout 15 "$1" -o "$2"; }
+          k3d_base="https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION"
+          fetch "$k3d_base/k3d-linux-amd64" k3d-linux-amd64
+          fetch "$k3d_base/checksums.txt" k3d-checksums
+          grep -E '[[:space:]]\*?k3d-linux-amd64$' k3d-checksums | sha256sum -c -
+          sudo install -m 0755 k3d-linux-amd64 /usr/local/bin/k3d
+          helm_file="helm-$HELM_VERSION-linux-amd64.tar.gz"
+          fetch "https://get.helm.sh/$helm_file" "$helm_file"
+          fetch "https://get.helm.sh/$helm_file.sha256sum" helm-checksum
+          printf '%s  %s\n' "$(awk 'NR==1{print $1}' helm-checksum)" "$helm_file" | sha256sum -c -
+          tar -xzf "$helm_file"
+          sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+          kubectl_base="https://dl.k8s.io/release/v$KUBERNETES_VERSION/bin/linux/amd64"
+          fetch "$kubectl_base/kubectl" kubectl
+          fetch "$kubectl_base/kubectl.sha256" kubectl-checksum
+          printf '%s  kubectl\n' "$(cat kubectl-checksum)" | sha256sum -c -
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          cmctl_base="https://github.com/cert-manager/cmctl/releases/download/$CMCTL_VERSION"
+          fetch "$cmctl_base/cmctl_linux_amd64" cmctl_linux_amd64
+          fetch "$cmctl_base/checksums.txt" cmctl-checksums
+          grep -E '[[:space:]]\*?cmctl_linux_amd64$' cmctl-checksums | sha256sum -c -
+          sudo install -m 0755 cmctl_linux_amd64 /usr/local/bin/cmctl
+          k3d version
+          kubectl version --client
+          helm version
+          docker compose version
+      - name: Static validation
+        run: |
+          find lab -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          helm lint chart/gateway -f lab/values/gateway.yaml
+      - name: Provision isolated lab
+        id: up
+        run: make -C lab up
+      - name: Real ACME issuance
+        id: issue
+        if: steps.up.outcome == 'success'
+        run: make -C lab issue
+      - name: Real ACME renewal
+        if: steps.issue.outcome == 'success'
+        run: make -C lab renew
+      - name: TXT CRUD including multiple values
+        if: always() && steps.up.outcome == 'success'
+        run: make -C lab smoke
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p lab/reports
+          make -C lab logs > lab/reports/lab.log 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: e2e-lab-diagnostics
+          path: lab/reports/lab.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Destroy isolated lab
+        if: always()
+        run: make -C lab down

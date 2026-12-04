@@ -1,0 +1,17 @@
+replicaCount: 1
+image:
+  repository: docker.io/library/rfc2136-gateway-lab
+  tag: local
+  pullPolicy: Never
+config:
+  logLevel: info
+  dnsZone: lab.example.test.
+  allowedOwners: _acme-challenge.issue.lab.example.test.,_acme-challenge.smoke.lab.example.test.
+  tsigKeyName: acme-gateway.
+  tsigSecretName: gateway-tsig
+  tsigSecretKey: secret
+networkPolicy:
+  enabled: false
+metrics:
+  serviceMonitor:
+    enabled: false
