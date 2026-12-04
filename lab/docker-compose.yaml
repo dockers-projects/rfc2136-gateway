@@ -3,8 +3,13 @@ services:
     image: ${ETCD_IMAGE}
     # The historic image is tested on Linux amd64. Override on a compatible ARM image.
     platform: ${ETCD_PLATFORM:-linux/amd64}
+    # etcd 3.4.9 has CMD, not ENTRYPOINT; Compose replaces CMD.
+    entrypoint: ["/usr/local/bin/etcd"]
     command:
       - --name=lab-etcd
+      - --initial-cluster=lab-etcd=http://127.0.0.1:2380
+      - --initial-advertise-peer-urls=http://127.0.0.1:2380
+      - --listen-peer-urls=http://127.0.0.1:2380
       - --data-dir=/etcd-data
       - --listen-client-urls=http://0.0.0.0:2379
       - --advertise-client-urls=http://etcd:2379
