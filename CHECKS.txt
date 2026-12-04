@@ -17,3 +17,7 @@ SKIP  initial security and publication jobs
 Dependency lock retrieved from the initial CI artifact. Subsequent CI checks
 must verify the lint fixes and independent publication/security workflows.
 Kubernetes E2E and real DNS/PKI integration remain unverified.
+
+Security dependency refresh (run 47328352502):
+PASS  Go 1.27.4, go mod tidy, go mod verify, unit tests
+Pending: repeat source and image security scans on main.

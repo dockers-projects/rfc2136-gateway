@@ -56,8 +56,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: gateway
-          image: registry.example.org/rfc2136-gateway:0.3.0
-          imagePullPolicy: IfNotPresent
+          image: docker.io/bakaut/rfc2136-gateway:main
+          imagePullPolicy: Always
           env:
             - name: LOG_LEVEL
               value: info

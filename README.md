@@ -52,15 +52,15 @@ kubectl delete -f deploy/preflight-txt.yaml
 
 ## 1. Сборка
 
-Go 1.27.1, miekg/dns v1.1.72, client-go v0.34.1, prometheus/client_golang v1.23.2 — выбранные версии для PoC, не утверждение о последних или CVE-free версиях. Client-go использует стабильные API и dynamic client; проверить совместимость с установленным Kubernetes.
+Go 1.27.4, miekg/dns v1.1.72, client-go v0.34.1, prometheus/client_golang v1.23.2 — выбранные версии для PoC, не утверждение о последних или CVE-free версиях. Client-go использует стабильные API и dynamic client; проверить совместимость с установленным Kubernetes.
 
 ```bash
 make tidy  # при изменении зависимостей: обновить go.mod, go.sum и vendor/
 make test race vet coverage
 make golangci-lint
-make gateway-image RUNTIME=docker TAG=0.3.0
+make gateway-image RUNTIME=docker TAG=main
 # После успешных проверок:
-make push-images RUNTIME=docker TAG=0.3.0
+make push-images RUNTIME=docker TAG=main
 ```
 
 Go 1.27.1, unit-тесты и race detector проверены первым GitHub Actions запуском. `go.mod` и `go.sum` зафиксированы из этого запуска. Dockerfile только собирает бинарник; при локальной сборке сначала выполнить тесты. Перед production дополнительно проверить отчёты security workflow и digest образа.
@@ -160,12 +160,12 @@ curl -fsS http://127.0.0.1:8080/metrics
 
 Документация: [архитектура](docs/architecture.md), [Mermaid sequence](docs/sequence.md), [метрики и логи](docs/metrics.md), [тестирование](docs/testing.md).
 
-## GitHub Actions / GHCR
+## GitHub Actions / Docker Hub
 
 Two independent workflows:
 
 - **Test and publish image** (`ci.yml`): locked dependencies, unit tests with
-  coverage, race tests, then Docker build and GHCR publication on `main` or a
+  coverage, race tests, then Docker build and Docker Hub publication on `main` or a
   `vX.Y.Z` tag. The publish job depends only on the test job. Pull requests
   run tests without publication. No security scan or lint dependency.
 - **Security build** (`security.yml`): vet, lint, govulncheck (source and runtime
@@ -175,7 +175,7 @@ Two independent workflows:
   The security image is built separately from the same commit and dependency
   lock; it is not proof of scanning the exact published digest.
 
-The published image is `ghcr.io/dockers-projects/rfc2136-gateway`. Tags:
+The published image is `docker.io/bakaut/rfc2136-gateway`. Tags:
 `sha-<full commit SHA>`, `main`, and the numeric version for a `vX.Y.Z` tag.
-No `latest` tag. `GITHUB_TOKEN` must have package write access. For production,
+No `latest` tag. Set the repository Actions secret `DOCKERHUB_TOKEN` to a Docker Hub access token with write access; the username defaults to `bakaut` and can be overridden with `DOCKERHUB_USERNAME` (secret or variable). A separate runner verifies anonymous pull after publishing. For production,
 review the security workflow and independently verify the deployed image digest.

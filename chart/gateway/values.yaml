@@ -1,8 +1,8 @@
 replicaCount: 1
 image:
-  repository: registry.example.org/rfc2136-gateway
-  tag: "0.3.0"
-  pullPolicy: IfNotPresent
+  repository: docker.io/bakaut/rfc2136-gateway
+  tag: "main"
+  pullPolicy: Always
 config:
   logLevel: info
   dnsZone: test.example.

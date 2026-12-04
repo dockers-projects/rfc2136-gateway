@@ -1,6 +1,6 @@
 # Tests and acceptance
 
-Commands: `go mod tidy`, `make test race vet coverage`. Coverage target 90% is a goal, not a measured result. The gateway.Dockerfile build also runs unit tests. Tests cover validation positive/negative, authentication decisions, UDP/TCP signed update lifecycle, QUERY rejection, specific TXT deletion, multiple values, idempotent writes and mixed ADD/DELETE, parallel in-memory set updates, fake-client retries/conflict injection, cancellation, ownership checks, resourceVersion and UID preconditions, metrics endpoint and JSON log redaction. Fake client does not model actual API concurrency or external DNS. Live Kubernetes API and real TSIG failure-path testing are still needed.
+Commands: `go mod tidy`, `make test race vet coverage`. Coverage target 90% is a goal, not a measured result. CI runs mandatory unit and race tests before building and publishing the image. Tests cover validation positive/negative, authentication decisions, UDP/TCP signed update lifecycle, QUERY rejection, specific TXT deletion, multiple values, idempotent writes and mixed ADD/DELETE, parallel in-memory set updates, fake-client retries/conflict injection, cancellation, ownership checks, resourceVersion and UID preconditions, metrics endpoint and JSON log redaction. Fake client does not model actual API concurrency or external DNS. Live Kubernetes API and real TSIG failure-path testing are still needed.
 
 ## Integration gates
 
@@ -11,4 +11,4 @@ Commands: `go mod tidy`, `make test race vet coverage`. Coverage target 90% is a
 
 ## Status at packaging
 
-Go 1.23.2 is installed locally, project requires Go 1.27.1; automatic toolchain download fails due to unavailable proxy.golang.org DNS/network. go.sum is not generated. Compilation, test execution, race, vet and numeric coverage are not verified. See CHECKS.txt for local static checks. No cluster deployment performed.
+GitHub Actions verified the initial unit/race tests and dependency lock. The security refresh uses Go 1.27.4 and an updated, verified dependency lock. See the latest workflow runs for results. No live Kubernetes deployment performed.

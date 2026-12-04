@@ -1,5 +1,5 @@
 # Build: make gateway-image (podman or Docker BuildKit)
-ARG build_img=golang:1.27-bookworm
+ARG build_img=golang:1.27.4-bookworm
 FROM --platform=$BUILDPLATFORM ${build_img} AS builder
 
 ARG TARGETOS=linux

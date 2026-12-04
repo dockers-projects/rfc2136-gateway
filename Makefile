@@ -1,9 +1,9 @@
-REPO ?= registry.example.org
+REPO ?= docker.io/bakaut
 PRJ ?= rfc2136-gateway
 GATEWAY ?= gateway
-TAG ?= 0.3.0
+TAG ?= main
 RUNTIME ?= podman
-DEV_BUILD_IMG ?= golang:1.27-bookworm
+DEV_BUILD_IMG ?= golang:1.27.4-bookworm
 IMAGE ?= $(REPO)/$(PRJ):$(TAG)
 
 .PHONY: help tidy build test race coverage vet lint golangci-lint gateway-image image push-images chart
