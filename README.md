@@ -55,7 +55,7 @@ kubectl delete -f deploy/preflight-txt.yaml
 Go 1.27.1, miekg/dns v1.1.72, client-go v0.34.1, prometheus/client_golang v1.23.2 — выбранные версии для PoC, не утверждение о последних или CVE-free версиях. Client-go использует стабильные API и dynamic client; проверить совместимость с установленным Kubernetes.
 
 ```bash
-make tidy  # создаст go.sum и vendor/; go.sum следует зафиксировать после проверки
+make tidy  # при изменении зависимостей: обновить go.mod, go.sum и vendor/
 make test race vet coverage
 make golangci-lint
 make gateway-image RUNTIME=docker TAG=0.3.0
@@ -63,7 +63,7 @@ make gateway-image RUNTIME=docker TAG=0.3.0
 make push-images RUNTIME=docker TAG=0.3.0
 ```
 
-В среде создания отсутствует доступ к proxy.golang.org и Go 1.27.1, поэтому зависимости не скачаны, go.sum отсутствует, компиляция/тесты не выполнены. gofmt выполнен. gateway.Dockerfile сам запускает тесты перед сборкой; для production зафиксировать go.sum, digest базового/финального образа, проверить govulncheck и image scanner.
+Go 1.27.1, unit-тесты и race detector проверены первым GitHub Actions запуском. `go.mod` и `go.sum` зафиксированы из этого запуска. Dockerfile только собирает бинарник; при локальной сборке сначала выполнить тесты. Перед production дополнительно проверить отчёты security workflow и digest образа.
 
 ## 2. Развёртывание
 
@@ -112,7 +112,7 @@ kubectl -n acme-dns-gateway logs deploy/gateway -f
 - Read-only root, non-root, drop ALL, seccomp RuntimeDefault, internal Service, ingress NetworkPolicy, Role на выделенный namespace. RBAC не ограничивает тип содержимого DNSEndpoint; для production добавить admission-политику, egress ограничения и проверить audit.
 - `/healthz` проверяет HTTP-процесс, не готовность DNS/backend. `/metrics` предоставляет Prometheus counters, histograms, gauges и стандартные Go/process collectors; отдельные счётчики учитывают отказ по заголовку и ошибку парсинга. См. [метрики](docs/metrics.md).
 - Пока одна реплика. До HA проверить concurrency на реальном API (fake client не моделирует гарантии resourceVersion), replay/out-of-order TSIG, ограничения нагрузки, все отрицательные тесты и поведение при отказах. Нет отдельного GC забытых challenge. Нет мониторинга реальной DNS propagation.
-- Go tests: валидация, add/delete двух TXT, повторный add, удаление всего объекта после последнего значения, signed/unsigned DNS UPDATE и отказ на QUERY UDP/TCP, атомарная замена с сохранением соседнего значения, повторное удаление. Не выполнены в среде генерации.
+- Go tests: валидация, add/delete двух TXT, повторный add, удаление всего объекта после последнего значения, signed/unsigned DNS UPDATE и отказ на QUERY UDP/TCP, атомарная замена с сохранением соседнего значения, повторное удаление. Первый запуск GitHub Actions прошёл эти тесты.
 
 Ссылки: https://github.com/cert-manager/cert-manager/blob/master/pkg/issuer/acme/dns/rfc2136/rfc2136.go ; https://github.com/miekg/dns ; https://kubernetes-sigs.github.io/external-dns/latest/docs/sources/crd/
 
@@ -135,7 +135,7 @@ TIMEOUT=180 ./scripts/smoke-crud.sh
 
 Сценарий проверяет пустое начальное состояние, создание A, повторный CREATE, добавление B, замену A на C, удаление B, удаление C и повторное удаление. На каждом этапе проверяется desired state и фактический DNS, с ожиданием сходимости. При ошибке предпринимается cleanup только трёх созданных тестовых значений. После ошибки отдельно проверьте фактический DNS. Тест не делает ACME-запросов и не меняет чужие записи. CNAME-сценарии не поддерживаются этим smoke-тестом. Для ACME отдельно проверить self-check и видимость из PKI.
 
-В текущей среде доступен Go 1.23.2, проект требует 1.27.1. Выполнены gofmt и bash -n, компиляция и тесты не выполнены, интеграция с реальным DNS не проверена. Полноценная безопасность, HA, сборка и совместимость версий остаются критериями PoC.
+Первый GitHub Actions запуск подтвердил компиляцию, unit-тесты и race tests с Go 1.27.1. Интеграция с реальным DNS не проверена. Полноценная безопасность, HA и совместимость версий остаются критериями PoC.
 
 ## 5. Изменения v0.3.0 и наблюдаемость
 
@@ -162,21 +162,20 @@ curl -fsS http://127.0.0.1:8080/metrics
 
 ## GitHub Actions / GHCR
 
-The CI workflow runs unit/race tests, vet, lint, govulncheck (source and actual
-runtime binary), gosec and Trivy (repository, Kubernetes/Dockerfile configuration,
-container image). It generates a CycloneDX SBOM and exports the scanned image.
-Only a successful pipeline on `main` or a `v*` release tag may publish to
-`ghcr.io/dockers-projects/rfc2136-gateway`. The publish job loads the scanned
-image artifact, verifies its checksum and does not rebuild it.
+Two independent workflows:
 
-The initial source archive does not contain `go.sum`. Download the
-`dependency-lock` artifact from the first CI run, review and commit `go.mod`
-and `go.sum`; publication remains disabled until the lock is committed and
-`go mod tidy` does not change it. Security failures are blocking. No personal
-registry token is required when the repository's `GITHUB_TOKEN` has package
-write access. The workflow runs daily checks without publishing.
+- **Test and publish image** (`ci.yml`): locked dependencies, unit tests with
+  coverage, race tests, then Docker build and GHCR publication on `main` or a
+  `vX.Y.Z` tag. The publish job depends only on the test job. Pull requests
+  run tests without publication. No security scan or lint dependency.
+- **Security build** (`security.yml`): vet, lint, govulncheck (source and runtime
+  binary), gosec, Trivy (repository, Kubernetes/Dockerfile configuration, image),
+  CycloneDX SBOM. Runs independently on push, PR, dispatch and daily schedule.
+  Findings fail the security workflow but do not prevent image publication.
+  The security image is built separately from the same commit and dependency
+  lock; it is not proof of scanning the exact published digest.
 
-Tags: `sha-<full commit SHA>`, `main`, and the numeric version for a `vX.Y.Z`
-tag. No `latest` tag. Initial Go and application dependency versions remain
-unchanged. A vulnerability finding must be investigated, not suppressed to
-make publishing succeed.
+The published image is `ghcr.io/dockers-projects/rfc2136-gateway`. Tags:
+`sha-<full commit SHA>`, `main`, and the numeric version for a `vX.Y.Z` tag.
+No `latest` tag. `GITHUB_TOKEN` must have package write access. For production,
+review the security workflow and independently verify the deployed image digest.

@@ -64,7 +64,9 @@ func newMetrics() *metrics {
 			"Retry attempts scheduled after concurrent changes."),
 		invalidPackets: counter("gateway_dns_invalid_packets_total", "DNS packets that failed library parsing."),
 		responseErrors: counter("gateway_dns_response_errors_total", "DNS response write failures."),
-		inflight:       prometheus.NewGauge(prometheus.GaugeOpts{Name: "gateway_inflight_requests", Help: "Active DNS handlers."}),
+		inflight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "gateway_inflight_requests", Help: "Active DNS handlers.",
+		}),
 	}
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gateway_build_info", Help: "Gateway build version.",
@@ -107,7 +109,7 @@ func rcodeName(code int) string {
 func (m *metrics) observeDNS(transport string, code int, result, op, reason string, elapsed time.Duration) {
 	m.requests.WithLabelValues(transport, rcodeName(code)).Inc()
 	m.duration.WithLabelValues(transport).Observe(elapsed.Seconds())
-	if op != "none" {
+	if op != labelNone {
 		m.updates.WithLabelValues(op, result).Inc()
 	}
 	if strings.HasPrefix(reason, "tsig_") {
@@ -121,7 +123,7 @@ func (m *metrics) observeDNS(transport string, code int, result, op, reason stri
 func apiResult(err error) string {
 	switch {
 	case err == nil:
-		return "success"
+		return resultSuccess
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	case errors.Is(err, context.DeadlineExceeded), apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):
@@ -139,6 +141,6 @@ func apiResult(err error) string {
 	case apierrors.IsTooManyRequests(err):
 		return "throttled"
 	default:
-		return "error"
+		return resultError
 	}
 }

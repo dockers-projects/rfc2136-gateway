@@ -9,15 +9,14 @@ ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /app
 COPY . .
 
-# Prefer vendored dependencies when present, as in the reference repository.
+# Use the committed dependency lock; tests run separately in CI.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    if [ -f vendor/modules.txt ]; then mod=vendor; else mod=mod; go mod tidy && go mod download; fi && \
-    go test -mod=$mod ./... && \
-    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=$mod -trimpath \
+    go mod download && go mod verify && \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath \
         -ldflags="-s -w" -o /out/gateway ./cmd/gateway
 
-# Retain the v0.3.0 runtime rather than adding reference-only debug tools.
+# Minimal runtime image.
 FROM scratch
 COPY --from=builder /out/gateway /gateway
 USER 65532:65532

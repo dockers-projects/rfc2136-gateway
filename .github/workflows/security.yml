@@ -1,0 +1,146 @@
+name: Security build
+
+on:
+  push:
+    branches: [main, master, 'feature/**', 'task**']
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOLANGCI_LINT_VERSION: v2.15.0
+  GOVULNCHECK_VERSION: v1.1.4
+  GOSEC_VERSION: v2.30.0
+  BUILDER_IMAGE: golang:1.27.1-bookworm
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go mod download && go mod verify
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download locked dependencies
+        id: modules
+        run: go mod download && go mod verify
+      - name: Go dependency and source vulnerability scan
+        if: ${{ !cancelled() && steps.modules.outcome == 'success' }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@"$GOVULNCHECK_VERSION"
+          govulncheck ./...
+      - name: Go SAST
+        if: ${{ !cancelled() && steps.modules.outcome == 'success' }}
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@"$GOSEC_VERSION"
+          gosec ./...
+      - name: Repository scan (dependencies and secrets)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: '.'
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+          version: v0.77.0
+      - name: Kubernetes and Dockerfile security scan
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: '.'
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+          version: v0.77.0
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build candidate image
+        id: build
+        run: |
+          docker build --pull --build-arg build_img="$BUILDER_IMAGE" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -f gateway.Dockerfile -t "gateway-ci:$GITHUB_SHA" .
+      - name: Extract and scan runtime binary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          cid=$(docker create "gateway-ci:$GITHUB_SHA")
+          trap 'docker rm "$cid" >/dev/null; rm -f reports/gateway' EXIT
+          docker cp "$cid:/gateway" reports/gateway
+          go version -m reports/gateway > reports/build-info.txt
+          go install golang.org/x/vuln/cmd/govulncheck@"$GOVULNCHECK_VERSION"
+          govulncheck -mode=binary reports/gateway
+      - name: Scan candidate image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: gateway-ci:${{ github.sha }}
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+          version: v0.77.0
+      - name: Generate image SBOM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: gateway-ci:${{ github.sha }}
+          format: cyclonedx
+          output: reports/sbom.cdx.json
+          version: v0.77.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: security-image-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7

@@ -114,7 +114,8 @@ func TestDeletePreconditions(t *testing.T) {
 	checked := false
 	c.PrependReactor("delete", "dnsendpoints", func(action ktesting.Action) (bool, runtime.Object, error) {
 		p := action.(ktesting.DeleteAction).GetDeleteOptions().Preconditions
-		checked = p != nil && p.UID != nil && string(*p.UID) == "test-uid" && p.ResourceVersion != nil && *p.ResourceVersion == "42"
+		checked = p != nil && p.UID != nil && string(*p.UID) == "test-uid" &&
+			p.ResourceVersion != nil && *p.ResourceVersion == "42"
 		return false, nil, nil
 	})
 	if err = s.apply(ctx, owner, []operation{{false, a}}); err != nil || !checked {

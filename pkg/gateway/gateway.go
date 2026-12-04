@@ -14,6 +14,12 @@ import (
 	"github.com/miekg/dns"
 )
 
+const (
+	labelNone     = "none"
+	resultSuccess = "success"
+	resultError   = "error"
+)
+
 var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 type requestIDKey struct{}
@@ -135,7 +141,7 @@ func (g *gateway) ServeDNS(w dns.ResponseWriter, m *dns.Msg) {
 	r.SetReply(m)
 	r.RecursionAvailable = false
 	r.Authoritative = false
-	result, op := "rejected", "none"
+	result, op := "rejected", labelNone
 	reason := "unsupported_opcode"
 	adds, deletes := 0, 0
 	if g.metrics != nil {
@@ -148,7 +154,7 @@ func (g *gateway) ServeDNS(w dns.ResponseWriter, m *dns.Msg) {
 			g.metrics.observeDNS(transport, r.Rcode, result, op, reason, duration)
 		}
 		level := slog.LevelInfo
-		if result != "success" {
+		if result != resultSuccess {
 			level = slog.LevelWarn
 		}
 		slog.Log(context.Background(), level, "dns_request",
@@ -203,20 +209,22 @@ func (g *gateway) ServeDNS(w dns.ResponseWriter, m *dns.Msg) {
 		case g.slots <- struct{}{}:
 			func() {
 				defer func() { <-g.slots }()
-				ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), requestIDKey{}, requestID), 3*time.Second)
+				ctx, cancel := context.WithTimeout(
+					context.WithValue(context.Background(), requestIDKey{}, requestID), 3*time.Second,
+				)
 				defer cancel()
 				if err := g.store.apply(ctx, owner, ops); err != nil {
 					r.Rcode = dns.RcodeServerFailure
-					result = "error"
+					result = resultError
 					reason = apiResult(err)
 				} else {
-					result = "success"
-					reason = "none"
+					result = resultSuccess
+					reason = labelNone
 				}
 			}()
 		default:
 			r.Rcode = dns.RcodeServerFailure
-			result = "error"
+			result = resultError
 			reason = "overloaded"
 		}
 	}

@@ -76,10 +76,14 @@ func Run() {
 		addr = ":1053"
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte("ok\n")); err != nil {
+			slog.Debug("health_response_failed", "reason", "write_error")
+		}
+	})
 	mux.Handle("/metrics", met.handler())
 	h := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second}
-	servers := []*dns.Server{}
+	servers := make([]*dns.Server, 0, 2)
 	errch := make(chan error, 3)
 	for _, network := range []string{"udp", "tcp"} {
 		s := &dns.Server{

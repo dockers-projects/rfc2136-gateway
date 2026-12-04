@@ -38,7 +38,10 @@ func TestHandlerOutcomesAndLogs(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(old)
 	met := newMetrics()
-	g := &gateway{zone: zone, key: key, owners: map[string]bool{owner: true}, store: &memoryStore{}, slots: make(chan struct{}, 1), metrics: met}
+	g := &gateway{
+		zone: zone, key: key, owners: map[string]bool{owner: true},
+		store: &memoryStore{}, slots: make(chan struct{}, 1), metrics: met,
+	}
 	signed := func() *dns.Msg {
 		m := update(owner, token(1), true)
 		m.SetTsig(key, dns.HmacSHA256, 300, time.Now().Unix())
@@ -150,7 +153,9 @@ func TestValidationEdges(t *testing.T) {
 		{"A", func(m *dns.Msg) {
 			m.Ns[0] = &dns.A{Hdr: dns.RR_Header{Name: owner, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}}
 		}, dns.RcodeRefused},
-		{"multiple strings", func(m *dns.Msg) { m.Ns[0].(*dns.TXT).Txt = append(m.Ns[0].(*dns.TXT).Txt, "x") }, dns.RcodeRefused},
+		{"multiple strings", func(m *dns.Msg) {
+			m.Ns[0].(*dns.TXT).Txt = append(m.Ns[0].(*dns.TXT).Txt, "x")
+		}, dns.RcodeRefused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := update(owner, token(1), true)

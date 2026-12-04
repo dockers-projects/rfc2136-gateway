@@ -31,7 +31,10 @@ func token(b byte) string {
 func update(name, value string, add bool) *dns.Msg {
 	m := new(dns.Msg)
 	m.SetUpdate(zone)
-	rr := &dns.TXT{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: []string{value}}
+	rr := &dns.TXT{
+		Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60},
+		Txt: []string{value},
+	}
 	if add {
 		m.Insert([]dns.RR{rr})
 	} else {
@@ -193,7 +196,11 @@ func TestWire(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("startup timeout")
 			}
-			defer s.Shutdown()
+			defer func() {
+				if err := s.Shutdown(); err != nil {
+					t.Errorf("shutdown DNS server: %v", err)
+				}
+			}()
 			exchange := func(m *dns.Msg, signed bool) *dns.Msg {
 				c := &dns.Client{Net: network, Timeout: time.Second}
 				if signed {
