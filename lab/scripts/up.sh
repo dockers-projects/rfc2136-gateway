@@ -77,13 +77,16 @@ node="k3d-$PROJECT-server-0"
 arch=$(k get node "$node" -o jsonpath='{.status.nodeInfo.architecture}')
 case "$arch" in amd64|arm64) ;; *) die "Unsupported node architecture: $arch";; esac
 platform="linux/$arch"
+# The container image ships standalone CLI binaries; k3s is the server entrypoint.
+docker exec "$node" ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io version
+docker exec "$node" crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock info >/dev/null
 for image in "${images[@]}"; do
   log "Importing $image ($platform)"
   if ! docker image save --platform "$platform" "$image" |
-    docker exec -i "$node" k3s ctr -n k8s.io images import --platform "$platform" -; then
+    docker exec -i "$node" ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images import --platform "$platform" -; then
     die "Containerd import failed: $image ($platform)"
   fi
-  docker exec "$node" k3s crictl inspecti "$image" >/dev/null ||
+  docker exec "$node" crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock --image-endpoint unix:///run/k3s/containerd/containerd.sock inspecti "$image" >/dev/null ||
     die "Image not visible through CRI: $image"
   log "PASS: CRI image available: $image"
 done
