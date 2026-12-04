@@ -45,6 +45,12 @@ spec:
       labels: {app: external-dns}
     spec:
       serviceAccountName: external-dns
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: external-dns
           image: __EXTERNAL_DNS_IMAGE__
