@@ -1,0 +1,3 @@
+Gateway is installed in {{ .Release.Namespace }}.
+Create the existing TSIG Secret before rollout.
+Configure the ClusterIssuer separately using deploy/issuer.yaml.

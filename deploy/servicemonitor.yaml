@@ -1,0 +1,16 @@
+# Optional. Requires Prometheus Operator and matching Prometheus selectors.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rfc2136-gateway
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [acme-dns-gateway]
+  selector:
+    matchLabels: {app: rfc2136-gateway}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 5s

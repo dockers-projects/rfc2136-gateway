@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gateway
+description: RFC2136 adapter for cert-manager and ExternalDNS DNSEndpoint
+type: application
+version: 0.3.0
+appVersion: "0.3.0"

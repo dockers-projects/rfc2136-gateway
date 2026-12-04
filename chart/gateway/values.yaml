@@ -1,0 +1,18 @@
+replicaCount: 1
+image:
+  repository: registry.example.org/rfc2136-gateway
+  tag: "0.3.0"
+  pullPolicy: IfNotPresent
+config:
+  logLevel: info
+  dnsZone: test.example.
+  allowedOwners: _acme-challenge.test.example.
+  tsigKeyName: acme-gateway.
+  tsigSecretName: gateway-tsig
+  tsigSecretKey: secret
+metrics:
+  serviceMonitor:
+    enabled: false
+    namespace: monitoring
+    interval: 30s
+    scrapeTimeout: 5s

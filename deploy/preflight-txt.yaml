@@ -1,0 +1,12 @@
+# Replace with an approved test name. Do not use concurrently with gateway for same owner.
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: preflight-acme-txt
+  namespace: acme-dns-gateway
+spec:
+  endpoints:
+    - dnsName: _acme-challenge.test.example
+      recordTTL: 60
+      recordType: TXT
+      targets: [preflight-one, preflight-two]

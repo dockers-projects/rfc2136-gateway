@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: acme-dns-gateway
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gateway
+  namespace: acme-dns-gateway
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gateway
+  namespace: acme-dns-gateway
+rules:
+  - apiGroups: [externaldns.k8s.io]
+    resources: [dnsendpoints]
+    verbs: [get, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gateway
+  namespace: acme-dns-gateway
+subjects:
+  - kind: ServiceAccount
+    name: gateway
+    namespace: acme-dns-gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gateway
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: acme-dns-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rfc2136-gateway}
+  template:
+    metadata:
+      labels: {app: rfc2136-gateway}
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: gateway
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gateway
+          image: registry.example.org/rfc2136-gateway:0.3.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: DNS_ZONE
+              value: test.example.
+            - name: ALLOWED_OWNERS
+              value: _acme-challenge.test.example.
+            - name: TSIG_KEY_NAME
+              value: acme-gateway.
+            - name: TSIG_SECRET
+              valueFrom:
+                secretKeyRef: {name: gateway-tsig, key: secret}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: {fieldPath: metadata.namespace}
+          ports:
+            - {name: dns-udp, containerPort: 1053, protocol: UDP}
+            - {name: dns-tcp, containerPort: 1053, protocol: TCP}
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: acme-dns-gateway
+  labels: {app: rfc2136-gateway}
+spec:
+  type: ClusterIP
+  selector: {app: rfc2136-gateway}
+  ports:
+    - {name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP}
+    - {name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP}
+    - {name: metrics, port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-ingress
+  namespace: acme-dns-gateway
+spec:
+  podSelector:
+    matchLabels: {app: rfc2136-gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cert-manager}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: cert-manager}
+      ports:
+        - {protocol: UDP, port: 1053}
+        - {protocol: TCP, port: 1053}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports:
+        - {protocol: TCP, port: 8080}

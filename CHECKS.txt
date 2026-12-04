@@ -1,0 +1,11 @@
+RFC2136 Gateway 0.3.0 — Validation status
+
+PASS  gofmt: all Go source files
+PASS  bash -n scripts/smoke-crud.sh
+PASS  YAML syntax: deploy manifests, CI, golangci config, Helm Chart.yaml and values.yaml
+PASS  Chart subset rendered using Go text/template: 6 default resources equal deploy resources (excluding Namespace), 7 with optional ServiceMonitor
+PASS  make help and make -n gateway-image
+
+BLOCKED Go test ./... and go mod tidy: go.mod requires Go >= 1.27.1, installed Go 1.23.2 (GOTOOLCHAIN=local)
+BLOCKED Automatic Go toolchain download: proxy.golang.org DNS/network unavailable
+NOT VERIFIED go.sum, module graph, build, unit/race tests, coverage, go vet, golangci-lint/goimports, actual Helm CLI, container build, Kubernetes E2E

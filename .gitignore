@@ -1,0 +1,16 @@
+# Go build and test output
+/bin/
+*.test
+*.out
+coverage.*
+*.coverprofile
+/vendor/
+go.work
+go.work.sum
+
+# Local configuration and editors
+.env
+.hist
+.idea/
+.vscode/
+.DS_Store
