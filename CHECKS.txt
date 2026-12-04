@@ -21,3 +21,10 @@ Kubernetes E2E and real DNS/PKI integration remain unverified.
 Security dependency refresh (run 47328352502):
 PASS  Go 1.27.4, go mod tidy, go mod verify, unit tests
 Pending: repeat source and image security scans on main.
+
+Release preparation, commit cd2cc13:
+PASS  Unit / Race / GHCR publication / anonymous pull (47405096919)
+PASS  Integration E2E issuance, renewal, single-owner policy (47405097136)
+PASS  Security build, source and image scans (47405096892)
+Scope: disposable lab; normal DNS name, not wildcard; not production/HA validation.
+Earlier pending statuses above are historical.

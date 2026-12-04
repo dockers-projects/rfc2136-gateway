@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional existing release notes version, e.g. 0.3.0'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -107,3 +112,95 @@ jobs:
             echo "::error::GHCR anonymous pull failed. Verify the package is public and linked to this repository."
             exit 1
           fi
+
+  release:
+    name: Publish requested SemVer release
+    needs: verify-public-image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select explicit release request
+        id: request
+        env:
+          BEFORE: ${{ github.event.before }}
+          REQUESTED: ${{ inputs.release_version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED" ]]; then
+            version=$REQUESTED
+          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$BEFORE" ]]; then
+            mapfile -t notes < <(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- 'releases/v*.md')
+            if ((${#notes[@]} == 0)); then
+              echo 'No new release notes; main remains a development build.'
+              exit 0
+            fi
+            ((${#notes[@]} == 1)) || { echo 'Expected exactly one new release notes file'; exit 1; }
+            version=${notes[0]#releases/v}
+            version=${version%.md}
+          else
+            exit 0
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="releases/v$version.md"
+          test -s "$file"
+          grep -Fxq "version: $version" chart/gateway/Chart.yaml
+          grep -Fxq "appVersion: \"$version\"" chart/gateway/Chart.yaml
+          grep -Fxq "const version = \"$version\"" pkg/gateway/metrics.go
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            [[ "$(git rev-parse "refs/tags/v$version^{commit}")" == "$GITHUB_SHA" ]] ||
+              { echo 'Release tag already points to another commit'; exit 1; }
+            if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo 'Release already exists; not overwriting it.'
+              exit 0
+            fi
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Publish and verify versioned image
+        if: steps.request.outputs.version != ''
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cfg=$(mktemp -d)
+          trap 'docker logout ghcr.io >/dev/null; rm -rf "$cfg"' EXIT
+          source="$IMAGE_NAME:sha-$GITHUB_SHA"
+          target="$IMAGE_NAME:$VERSION"
+          digest(){ docker buildx imagetools inspect "$1" | awk '/^Digest:/{print $2; exit}'; }
+          expected=$(digest "$source")
+          [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if existing=$(docker buildx imagetools inspect "$target" 2>&1); then
+            actual=$(awk '/^Digest:/{print $2; exit}' <<< "$existing")
+            [[ "$actual" == "$expected" ]] || { echo 'Refusing to overwrite existing release image'; exit 1; }
+          else
+            # Refuse to treat network/auth errors as an absent tag.
+            grep -Eiq 'not found|manifest unknown' <<< "$existing" || { echo "$existing"; exit 1; }
+            docker buildx imagetools create --prefer-index=false --tag "$target" "$source"
+          fi
+          [[ "$(digest "$target")" == "$expected" ]]
+          printf '{"auths":{}}\n' > "$cfg/config.json"
+          docker --config "$cfg" pull "$target"
+          echo "Verified $target at $expected"
+      - name: Create GitHub release
+        if: steps.request.outputs.version != ''
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "RFC2136 Gateway $VERSION" \
+            --notes-file "releases/v$VERSION.md" --latest

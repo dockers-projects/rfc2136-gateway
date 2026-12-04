@@ -1,7 +1,7 @@
 REPO ?= ghcr.io/dockers-projects
 PRJ ?= rfc2136-gateway
 GATEWAY ?= gateway
-TAG ?= main
+TAG ?= 0.3.0
 RUNTIME ?= podman
 DEV_BUILD_IMG ?= golang:1.27.4-bookworm
 IMAGE ?= $(REPO)/$(PRJ):$(TAG)
