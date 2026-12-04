@@ -39,10 +39,30 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           cd "$tmp"
           fetch(){ curl -fL --retry 3 --connect-timeout 15 "$1" -o "$2"; }
+          verify_checksum(){
+            local file=$1 checksums=$2 expected
+            expected=$(python3 - "$file" "$checksums" <<'PY'
+          import pathlib,re,sys
+          name=pathlib.Path(sys.argv[1]).name
+          lines=pathlib.Path(sys.argv[2]).read_text().splitlines()
+          matches=[]
+          for line in lines:
+              if not re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(name)+r'(?![A-Za-z0-9_.-])',line):
+                  continue
+              hashes=re.findall(r'(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])',line)
+              if len(hashes)==1:
+                  matches.append(hashes[0].lower())
+          if len(matches)!=1:
+              sys.exit(f"Expected one SHA256 for {name}, got {len(matches)}")
+          print(matches[0])
+          PY
+            )
+            printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+          }
           k3d_base="https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION"
           fetch "$k3d_base/k3d-linux-amd64" k3d-linux-amd64
           fetch "$k3d_base/checksums.txt" k3d-checksums
-          grep -E '[[:space:]]\*?k3d-linux-amd64$' k3d-checksums | sha256sum -c -
+          verify_checksum k3d-linux-amd64 k3d-checksums
           sudo install -m 0755 k3d-linux-amd64 /usr/local/bin/k3d
           helm_file="helm-$HELM_VERSION-linux-amd64.tar.gz"
           fetch "https://get.helm.sh/$helm_file" "$helm_file"
@@ -58,7 +78,7 @@ jobs:
           cmctl_base="https://github.com/cert-manager/cmctl/releases/download/$CMCTL_VERSION"
           fetch "$cmctl_base/cmctl_linux_amd64" cmctl_linux_amd64
           fetch "$cmctl_base/checksums.txt" cmctl-checksums
-          grep -E '[[:space:]]\*?cmctl_linux_amd64$' cmctl-checksums | sha256sum -c -
+          verify_checksum cmctl_linux_amd64 cmctl-checksums
           sudo install -m 0755 cmctl_linux_amd64 /usr/local/bin/cmctl
           k3d version
           kubectl version --client

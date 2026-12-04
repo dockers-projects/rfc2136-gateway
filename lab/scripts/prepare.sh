@@ -20,6 +20,9 @@ download(){
 if [[ ! -s "$chart" ]]; then
   [[ "$offline" != 1 ]] || die 'Offline cert-manager chart missing'
   helm pull cert-manager --repo https://charts.jetstack.io --version "$CERT_MANAGER_VERSION" --destination "$CACHE"
+  if [[ ! -s "$chart" && -s "$CACHE/cert-manager-$CERT_MANAGER_VERSION.tgz" ]]; then
+    mv "$CACHE/cert-manager-$CERT_MANAGER_VERSION.tgz" "$chart"
+  fi
 fi
 [[ -s "$chart" ]] || die "Expected chart not found: $chart"
 download "$base/sha256sum-$arch.txt" "$checksum"
