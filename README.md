@@ -26,7 +26,7 @@ flowchart LR
 docker pull ghcr.io/dockers-projects/rfc2136-gateway:0.3.0
 ```
 
-Для установки используйте версионный тег. `main` — образ текущей разработки, не релиз. [Release notes](releases/v0.3.0.md) · [GitHub Releases](https://github.com/dockers-projects/rfc2136-gateway/releases).
+Образ 0.3.0 выпущен до исправлений Go 1.27.5 и x/net 0.64.0. Для проверки исправлений используйте [сборку конкретного коммита](docs/deployment.md) после прохождения CI. [Release notes](releases/v0.3.0.md) · [GitHub Releases](https://github.com/dockers-projects/rfc2136-gateway/releases).
 
 ## Что умеет
 
@@ -58,7 +58,7 @@ helm upgrade --install gateway ./chart/gateway \
 |---|---|---|---|---|
 | 1.32.13 | 1.9.2 | 3.4.9 | 0.21.0 | 1.20.5 |
 
-На автономном K3s/Pebble стенде успешно проверены выпуск и перевыпуск обычного сертификата, подпись, hostname, ключ, DNS cleanup и последовательный TXT CRUD. Unit/race и security workflow также прошли. Wildcard — целевой сценарий; отдельный wildcard E2E пока не подтверждён.
+В релизе 0.3.0 стенд проверял обычный сертификат. Текущий [сценарий K3s/Pebble](lab/README.md) проверяет один wildcard SAN, продление при перезапуске Gateway и временной остановке ExternalDNS, а также очистку TXT. Результат для каждого коммита доступен в [Integration E2E lab](https://github.com/dockers-projects/rfc2136-gateway/actions/workflows/e2e.yml).
 
 ```bash
 make test race

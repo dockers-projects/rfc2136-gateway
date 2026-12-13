@@ -1,6 +1,6 @@
 # Tests and acceptance
 
-Commands: `go mod tidy`, `make test race vet coverage`. Coverage target 90% is a goal, not a measured result. CI runs mandatory unit and race tests before building and publishing the image. Tests cover validation positive/negative, authentication decisions, UDP/TCP signed update lifecycle, QUERY rejection, specific TXT deletion, multiple values, idempotent writes and mixed ADD/DELETE, parallel in-memory set updates, fake-client retries/conflict injection, cancellation, ownership checks, resourceVersion and UID preconditions, metrics endpoint and JSON log redaction. Fake client does not model actual API concurrency or external DNS. Live Kubernetes API and real TSIG failure-path testing are still needed.
+Run `make test race vet coverage`. Wire tests cover signed updates, missing or incorrect TSIG and QUERY rejection on UDP and TCP. Store tests cover idempotent changes, ownership, conflicts, UID and resourceVersion preconditions, terminating endpoints and cleanup after an API route outage. The API outage uses a fake client. The [lab](../lab/README.md) exercises the real Kubernetes API, wildcard issuance and renewal with a Gateway restart while ExternalDNS is down. Check results for the exact revision in GitHub Actions.
 
 ## Integration gates
 
