@@ -16,7 +16,7 @@ exec "$LAB_REAL_DIG" -p "$LAB_DNS_PORT" "$@"
 EOF
 chmod +x "$wrapper/dig"
 PATH="$wrapper:$PATH" GATEWAY=127.0.0.1 PORT="$GW_PORT" DNS_ZONE="$ZONE" \
-  OWNER=_acme-challenge.smoke.lab.example.test. TSIG_KEYFILE="$STATE_DIR/tsig.key" \
+  OWNER="$owner" TSIG_KEYFILE="$STATE_DIR/tsig.key" \
   RESOLVER=127.0.0.1 NAMESPACE="$NS" TIMEOUT=60 CONFIRM_DEDICATED_TEST=yes \
   bash "$ROOT/scripts/smoke-crud.sh"
-retry 60 clean_owner _acme-challenge.smoke.lab.example.test. || die 'TXT CRUD cleanup failed'
+retry 60 clean_owner "$owner" || die 'TXT CRUD cleanup failed'

@@ -75,15 +75,17 @@ Prometheus, Grafana, Kuberhealthy, AdmissionPolicy and NetworkPolicy are exclude
 
 - Bootstrap probes actual etcd child keys with two TXT values to verify the
   CoreDNS 1.9.2 recursive lookup fix; the probe is removed before ExternalDNS starts.
-- Initial certificate: Ready revision, trusted signature/chain, hostname,
-  certificate/private-key match, new successful Gateway ADD and DELETE, and
-  absence of CRD, DNS TXT and etcd child keys after cleanup.
-- Renewal: cmctl renew, strictly greater revision and changed serial; same
-  validations. Pebble authorization reuse is disabled.
-- Single-owner TXT: genuine nsupdate, API reads and DNS queries; reject an atomic
-  multi-value CREATE and competing ADD with SERVFAIL, preserve active TXT, ignore
-  unrelated/stale DELETE, release owner on cleanup and allow the next ADD.
-- Issuance and single-owner checks are attempted independently; renewal requires initial issuance.
+- The lab allows only `_acme-challenge.issue.lab.example.test.`. Run `single`
+  before issuance. It checks competing ADD, retries and stale DELETE through
+  nsupdate, the Kubernetes API and DNS. Never run smoke tests during a Challenge.
+- Issuance requires exactly one SAN (`*.issue.lab.example.test`), a trusted
+  chain, a matching host and private key, a fresh ADD and DELETE, and complete
+  cleanup in the API, DNS and etcd.
+- **The lab renewal test interrupts services.** It stops ExternalDNS before
+  `cmctl renew`, restarts Gateway after ADD and checks the pending endpoint
+  version and previous certificate serial. Once ExternalDNS resumes, it requires
+  a higher Ready revision, a new serial and the same checks as issuance.
+  Pebble authorization reuse is disabled.
 - The original multi-TXT diagnostic remains available via make smoke and is unchanged.
   It requires a verified multi-TXT backend and an explicitly raised limit (64).
 

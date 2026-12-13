@@ -6,6 +6,7 @@ STATE_DIR="$LAB/.state"
 CACHE="$LAB/.cache"
 NS=acme-dns-gateway
 DOMAIN=issue.lab.example.test
+owner="_acme-challenge.$DOMAIN."
 ZONE=lab.example.test.
 export STATE_DIR
 set -a

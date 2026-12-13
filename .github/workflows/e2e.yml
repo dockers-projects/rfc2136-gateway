@@ -91,16 +91,16 @@ jobs:
       - name: Provision isolated lab
         id: up
         run: make -C lab up
-      - name: Real ACME issuance
-        id: issue
-        if: steps.up.outcome == 'success'
-        run: make -C lab issue
-      - name: Real ACME renewal
-        if: steps.issue.outcome == 'success'
-        run: make -C lab renew
       - name: Single active TXT per owner (ADR-0001)
-        if: always() && steps.up.outcome == 'success'
+        if: steps.up.outcome == 'success'
         run: make -C lab single
+      - name: Wildcard ACME issuance
+        id: issue
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: make -C lab issue
+      - name: Wildcard renewal across Gateway restart and ExternalDNS outage
+        if: ${{ !cancelled() && steps.issue.outcome == 'success' }}
+        run: make -C lab renew
       - name: Collect diagnostics
         if: always()
         run: |

@@ -3,7 +3,6 @@ source "$(dirname "$0")/../scripts/common.sh"
 load_state
 [[ -f "$STATE_DIR/ready" ]] || die 'Lab is not ready'
 need dig nsupdate openssl python3 kubectl
-owner=_acme-challenge.smoke.lab.example.test.
 retry 60 clean_owner "$owner" || die 'Test owner not empty; refusing to overwrite'
 trap stop_forward EXIT
 forward_gateway
