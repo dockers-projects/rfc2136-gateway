@@ -24,7 +24,7 @@ env:
   GOTOOLCHAIN: local
   GOFLAGS: -mod=readonly
   IMAGE_NAME: ghcr.io/dockers-projects/rfc2136-gateway
-  BUILDER_IMAGE: golang:1.27.4-bookworm
+  BUILDER_IMAGE: golang:1.27.5-bookworm
 
 jobs:
   test:
