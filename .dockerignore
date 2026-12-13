@@ -1,7 +1,5 @@
-.git
-.github
-.idea
-bin
-*.zip
-coverage.out
-chart/*/charts
+*
+!go.mod
+!go.sum
+!cmd/
+!pkg/
