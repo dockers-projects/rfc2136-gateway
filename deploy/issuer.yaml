@@ -11,7 +11,7 @@ spec:
       name: acme-gateway-account
     solvers:
       - selector:
-          dnsNames: [test.example, '*.test.example']
+          dnsNames: ['*.test.example']
         dns01:
           rfc2136:
             nameserver: gateway.acme-dns-gateway.svc.cluster.local:53
@@ -28,7 +28,7 @@ metadata:
   namespace: acme-dns-gateway
 spec:
   secretName: acme-gateway-poc-tls
-  dnsNames: [test.example, '*.test.example']
+  dnsNames: ['*.test.example']
   issuerRef:
     name: acme-gateway-poc
     kind: ClusterIssuer

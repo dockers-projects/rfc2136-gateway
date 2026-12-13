@@ -26,6 +26,7 @@ DNS request metrics include handlers that ran, not all wire packets. Headers ref
 ```promql
 sum by (operation,result) (rate(gateway_dns_updates_total[5m]))
 sum by (reason) (increase(gateway_tsig_failures_total[15m]))
+sum by (cluster,namespace) (increase(gateway_rejected_requests_total{reason="owner_busy"}[15m]))
 sum by (verb,result) (increase(gateway_kubernetes_requests_total[15m]))
 histogram_quantile(0.95,sum by (le) (rate(gateway_dns_request_duration_seconds_bucket[5m])))
 sum(increase(gateway_kubernetes_conflicts_total[15m]))
@@ -33,6 +34,8 @@ sum(increase(gateway_dns_response_errors_total[15m]))
 ```
 
 Add cluster/job labels at scrape or remote-write layer; do not generate them from client input. Low-volume counters may be better viewed as `increase` than rates. Alert on scrape failure, recurring update failures and cert-manager certificate expiry/renewal, not every API 404. Gateway cannot measure actual DNS propagation; use external checks and cert-manager telemetry.
+
+Серия `owner_busy` появляется с нулевым значением при старте. Рост означает превышение лимита TXT или ADD во время удаления объекта. Сопоставьте повторы с возрастом Challenge и сроком сертификата. См. [порядок восстановления](deployment.md#восстановление).
 
 ## Logging
 

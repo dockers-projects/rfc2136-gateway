@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -55,6 +56,9 @@ func Run() {
 	if _, ok := dns.IsDomainName(zone); !ok || zone == "." {
 		fatal("invalid_zone")
 	}
+	if _, ok := dns.IsDomainName(key); !ok || key == "." {
+		fatal("invalid_tsig_key_name")
+	}
 	owners := map[string]bool{}
 	for _, s := range strings.Split(mustEnv("ALLOWED_OWNERS"), ",") {
 		n := canonical(s)
@@ -86,19 +90,36 @@ func Run() {
 	if addr == "" {
 		addr = ":1053"
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	networks := []string{"udp", "tcp"}
+	var listening atomic.Int32
+	started := func() {
+		if int(listening.Add(1)) == len(networks) {
+			slog.Info("gateway_started", "version", version, "owner_count", len(owners),
+				"namespace", os.Getenv("POD_NAMESPACE"), "listen", addr,
+				"max_txt_records_per_owner", maxTxtRecordsPerOwner)
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if ctx.Err() != nil || int(listening.Load()) != len(networks) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if _, err := w.Write([]byte("ok\n")); err != nil {
 			slog.Debug("health_response_failed", "reason", "write_error")
 		}
 	})
 	mux.Handle("/metrics", met.handler())
-	h := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second}
-	servers := make([]*dns.Server, 0, 2)
-	errch := make(chan error, 3)
-	for _, network := range []string{"udp", "tcp"} {
+	h := &http.Server{
+		Addr: ":8080", Handler: mux, ReadHeaderTimeout: 2 * time.Second,
+		WriteTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second,
+	}
+	servers := make([]*dns.Server, 0, len(networks))
+	errch := make(chan error, len(networks)+1)
+	for _, network := range networks {
 		s := &dns.Server{
-			Addr: addr, Net: network, Handler: g,
+			Addr: addr, Net: network, Handler: g, NotifyStartedFunc: started,
 			MsgAcceptFunc: met.acceptHeader, MsgInvalidFunc: met.invalidPacket,
 			TsigSecret:  map[string]string{key: secret},
 			ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
@@ -108,11 +129,6 @@ func Run() {
 		go func() { errch <- s.ListenAndServe() }()
 	}
 	go func() { errch <- h.ListenAndServe() }()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	slog.Info("gateway_started", "version", version, "owner_count", len(owners),
-		"namespace", os.Getenv("POD_NAMESPACE"), "listen", addr,
-		"max_txt_records_per_owner", maxTxtRecordsPerOwner)
 	failed := false
 	select {
 	case <-ctx.Done():
@@ -122,6 +138,7 @@ func Run() {
 			slog.Error("listener_stopped", "reason", "listener_error")
 		}
 	}
+	stop()
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, s := range servers {

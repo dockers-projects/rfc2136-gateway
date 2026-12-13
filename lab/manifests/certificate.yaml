@@ -5,7 +5,7 @@ metadata:
   namespace: acme-dns-gateway
 spec:
   secretName: lab-certificate-tls
-  dnsNames: [issue.lab.example.test]
+  dnsNames: ['*.issue.lab.example.test']
   privateKey:
     rotationPolicy: Always
   issuerRef:

@@ -75,12 +75,15 @@ func TestHandlerOutcomesAndLogs(t *testing.T) {
 	g.slots <- struct{}{}
 	call(signed(), &captureWriter{}, dns.RcodeServerFailure)
 	<-g.slots
+	g.store = errorStore{errOwnerBusy}
+	call(signed(), &captureWriter{}, dns.RcodeServerFailure)
 	g.store = errorStore{context.DeadlineExceeded}
 	call(signed(), &captureWriter{errorWrite: errors.New("SECRET WRITE")}, dns.RcodeServerFailure)
 	if testutil.ToFloat64(met.updates.WithLabelValues("add", "success")) != 1 ||
 		testutil.ToFloat64(met.tsigFailures.WithLabelValues("tsig_missing")) != 1 ||
 		testutil.ToFloat64(met.inflight) != 0 ||
 		testutil.ToFloat64(met.responseErrors) != 1 ||
+		testutil.ToFloat64(met.rejected.WithLabelValues(reasonOwnerBusy)) != 1 ||
 		testutil.ToFloat64(met.rejected.WithLabelValues("overloaded")) != 1 {
 		t.Fatal("metrics mismatch")
 	}

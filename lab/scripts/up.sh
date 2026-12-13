@@ -123,7 +123,7 @@ spec:
       name: lab-acme-account
     solvers:
       - selector:
-          dnsNames: [issue.lab.example.test]
+          dnsNames: ['*.$DOMAIN']
         dns01:
           rfc2136:
             nameserver: "$gateway_ip:53"

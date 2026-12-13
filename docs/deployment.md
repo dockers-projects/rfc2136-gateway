@@ -32,7 +32,9 @@ kubectl -n acme-dns-gateway rollout status deploy/gateway
 
 Вместо Helm можно использовать deploy/gateway.yaml, предварительно адаптировав DNS_ZONE, ALLOWED_OWNERS, namespace и NetworkPolicy. Не устанавливать оба варианта одновременно. Использовать отдельный TSIG на кластер; для ротации согласованно обновить обе стороны и перезапустить Gateway.
 
-Настроить server, email, solver selector и Secret в deploy/issuer.yaml. Для wildcard-only сценария оставить один SAN *.test.example, если это разрешённое базовое имя. Gateway service используется только как RFC2136 nameserver. DNS self-check и ACME validation должны обращаться к настоящему DNS. Не использовать Gateway как authoritative/recursive resolver.
+Настроить server, email, solver selector и Secret в deploy/issuer.yaml. Пример запрашивает только `*.test.example`. Добавление apex создаёт вторую проверку на том же owner. Gateway service используется только как RFC2136 nameserver. DNS self-check и ACME validation должны обращаться к настоящему DNS.
+
+Для проверки исправлений после 0.3.0 задайте `--set-string image.tag=sha-<полный SHA коммита main>` после успешных сборки, Security build и E2E. В YAML замените тег вручную. Для закрепления образа Helm также принимает `image.tag=sha-<коммит>@sha256:<digest>`. Сохраните проверенный digest и предыдущие values для отката. Ограничьте входящий трафик через NetworkPolicy после проверки labels cert-manager, мониторинга и поддержки CNI.
 
 ## Конфигурация и эксплуатация
 
@@ -55,7 +57,15 @@ kubectl -n acme-dns-gateway port-forward svc/gateway 8080:8080
 ```
 
 В другом терминале: curl -fsS http://127.0.0.1:8080/metrics.
-Healthz проверяет HTTP-процесс, не публикацию DNS. См. [метрики](metrics.md) и [ADR](adr/0001-single-active-txt-per-owner.md).
+В текущей сборке `/healthz` отвечает 200 после запуска UDP и TCP до начала остановки. Доступность API, публикацию DNS и выпуск сертификата проверяйте отдельно. См. [метрики](metrics.md) и [ADR](adr/0001-single-active-txt-per-owner.md).
+
+## Восстановление
+
+1. Проверьте остаточный срок действующего сертификата, Ready и возраст Order и Challenge в namespace сертификата. Сохраните действующий TLS Secret.
+2. При `SERVFAIL` проверьте доступность API, CRD, права Gateway и состояние DNSEndpoint. Тайм-аут записи допускает, что она уже выполнена. Дождитесь повтора cert-manager и сверьте состояние.
+3. При повторном `owner_busy` проверьте удаление объекта, finalizers и активность Challenge. TTL 60 относится к кэшу DNS. Не снимайте finalizers и не удаляйте TXT по возрасту. Для подтверждённого остатка остановите конкурирующие изменения и согласуйте с владельцем точечный DELETE старого значения. При сомнении сохраните запись.
+4. Если объект есть, а TXT отсутствует, проверьте ExternalDNS и видимость из сетей cert-manager и PKI. После восстановления проверьте новую ревизию, сертификат у потребителя и очистку TXT в CRD и DNS.
+5. При регрессии верните проверенные образ и values через GitOps или `helm rollback gateway <ревизия> -n acme-dns-gateway --wait`. При ротации TSIG отдельно согласуйте ключи с обеих сторон. После отката повторите проверку выпуска на тестовом owner.
 
 Для production отдельно проверить реальные DNS/PKI, отказоустойчивость, admission-контроль DNSEndpoint, права RBAC, network policy и актуальные security reports. Security workflow проверяет отдельно собранный образ того же коммита, не сам опубликованный digest. Закрепляйте release tag или проверенный digest, не main.
 

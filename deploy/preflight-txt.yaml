@@ -9,4 +9,4 @@ spec:
     - dnsName: _acme-challenge.test.example
       recordTTL: 60
       recordType: TXT
-      targets: [preflight-one, preflight-two]
+      targets: [preflight-one]
