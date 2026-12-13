@@ -218,6 +218,13 @@ func TestWire(t *testing.T) {
 			if send(update(owner, a, true), false) != dns.RcodeNotAuth {
 				t.Fatal("unsigned accepted")
 			}
+			bad := update(owner, a, true)
+			bad.SetTsig(key, dns.HmacSHA256, 300, time.Now().Unix())
+			wrong := base64.StdEncoding.EncodeToString([]byte(token(2)))
+			client := dns.Client{Net: network, Timeout: time.Second, TsigSecret: map[string]string{key: wrong}}
+			if r, _, err := client.Exchange(bad, addr); err != nil || r.Rcode != dns.RcodeNotAuth {
+				t.Fatal("expected NOTAUTH for a bad signature", err)
+			}
 			if send(update(owner, a, true), true) != dns.RcodeSuccess ||
 				send(update(owner, b, true), true) != dns.RcodeSuccess ||
 				send(update(owner, a, false), true) != dns.RcodeSuccess {

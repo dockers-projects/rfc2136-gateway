@@ -95,6 +95,72 @@ func TestStoreFailureAndCancel(t *testing.T) {
 	}
 }
 
+func TestCleanupAfterAPIOutage(t *testing.T) {
+	for _, verb := range []string{"get", "delete"} {
+		t.Run(verb, func(t *testing.T) {
+			s, c := testStore()
+			ctx := context.Background()
+			a := token(1)
+			if err := s.apply(ctx, owner, []operation{{true, a}}); err != nil {
+				t.Fatal(err)
+			}
+			offline := true
+			c.PrependReactor(verb, "dnsendpoints", func(ktesting.Action) (bool, runtime.Object, error) {
+				if offline {
+					return true, nil, apierrors.NewNotFound(gvr.GroupResource(), "")
+				}
+				return false, nil, nil
+			})
+			remove := []operation{{false, a}}
+			if err := s.apply(ctx, owner, remove); err == nil {
+				t.Fatal("acknowledged cleanup while the resource API was missing")
+			}
+			offline = false
+			for range 2 {
+				if err := s.apply(ctx, owner, remove); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.resource.Get(ctx, objectName(owner), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+				t.Fatal("cleanup did not converge", err)
+			}
+		})
+	}
+}
+
+func TestTerminatingEndpoint(t *testing.T) {
+	s, c := testStore()
+	s.maxTxtRecordsPerOwner = 1
+	ctx := context.Background()
+	a, b := token(1), token(2)
+	if err := s.apply(ctx, owner, []operation{{true, a}}); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := s.resource.Get(ctx, objectName(owner), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := metav1.Now()
+	obj.SetDeletionTimestamp(&now)
+	if _, err = s.resource.Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	c.ClearActions()
+	for _, ops := range [][]operation{{{true, a}}, {{false, a}, {true, b}}} {
+		if err = s.apply(ctx, owner, ops); !errors.Is(err, errOwnerBusy) {
+			t.Fatal("accepted ADD on a terminating endpoint", err)
+		}
+	}
+	if err = s.apply(ctx, owner, []operation{{false, a}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range c.Actions() {
+		if action.GetVerb() != "get" {
+			t.Fatal("wrote to a terminating endpoint")
+		}
+	}
+}
+
 func TestDeletePreconditions(t *testing.T) {
 	s, c := testStore()
 	ctx := context.Background()
@@ -146,7 +212,8 @@ func TestRejectUnmanagedAndInvalidObjects(t *testing.T) {
 					map[string]interface{}{"dnsName": owner, "recordType": "A", "targets": []interface{}{"127.0.0.1"}},
 				}, "spec", "endpoints")
 			case "bad_targets":
-				_ = unstructured.SetNestedSlice(obj.Object, endpoint(owner, []string{"bad"}), "spec", "endpoints")
+				bad := a[:42] + "B" // Non-zero base64 padding bits.
+				_ = unstructured.SetNestedSlice(obj.Object, endpoint(owner, []string{bad}), "spec", "endpoints")
 			case "too_many":
 				vs := make([]string, 65)
 				for i := range vs {

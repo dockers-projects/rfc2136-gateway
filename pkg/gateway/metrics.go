@@ -16,6 +16,7 @@ import (
 )
 
 const version = "0.3.0"
+const reasonOwnerBusy = "owner_busy"
 
 type metrics struct {
 	registry                                                         *prometheus.Registry
@@ -52,7 +53,7 @@ func newMetrics() *metrics {
 			"Validated update batches by operation and result.", "operation", "result"),
 		tsigFailures: cv("gateway_tsig_failures_total", "Rejected TSIG authentication attempts.", "reason"),
 		rejected: cv("gateway_rejected_requests_total",
-			"Requests rejected by application validation or overload.", "reason"),
+			"Requests rejected by validation, owner policy or overload.", "reason"),
 		headers: cv("gateway_dns_header_rejections_total",
 			"DNS headers rejected or ignored before the handler.", "reason"),
 		kubeRequests: cv("gateway_kubernetes_requests_total", "Individual Kubernetes API calls.", "verb", "result"),
@@ -68,6 +69,7 @@ func newMetrics() *metrics {
 			Name: "gateway_inflight_requests", Help: "Active DNS handlers.",
 		}),
 	}
+	m.rejected.WithLabelValues(reasonOwnerBusy)
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gateway_build_info", Help: "Gateway build version.",
 	}, []string{"version"})
@@ -115,7 +117,7 @@ func (m *metrics) observeDNS(transport string, code int, result, op, reason stri
 	if strings.HasPrefix(reason, "tsig_") {
 		m.tsigFailures.WithLabelValues(reason).Inc()
 	}
-	if result == "rejected" || reason == "overloaded" {
+	if result == "rejected" || reason == "overloaded" || reason == reasonOwnerBusy {
 		m.rejected.WithLabelValues(reason).Inc()
 	}
 }
@@ -125,7 +127,7 @@ func apiResult(err error) string {
 	case err == nil:
 		return resultSuccess
 	case errors.Is(err, errOwnerBusy):
-		return "owner_busy"
+		return reasonOwnerBusy
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	case errors.Is(err, context.DeadlineExceeded), apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):

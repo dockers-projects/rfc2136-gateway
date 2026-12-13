@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/base64"
 	"log/slog"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -20,7 +19,13 @@ const (
 	resultError   = "error"
 )
 
-var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+func validToken(v string) bool {
+	if len(v) != 43 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(v)
+	return err == nil && len(decoded) == 32
+}
 
 type requestIDKey struct{}
 
@@ -90,8 +95,7 @@ func (g *gateway) validate(m *dns.Msg) (string, []operation, int) {
 			return "", nil, dns.RcodeRefused
 		}
 		v := txt.Txt[0]
-		decoded, e := base64.RawURLEncoding.Strict().DecodeString(v)
-		if !tokenPattern.MatchString(v) || e != nil || len(decoded) != 32 {
+		if !validToken(v) {
 			return "", nil, dns.RcodeRefused
 		}
 		switch h.Class {

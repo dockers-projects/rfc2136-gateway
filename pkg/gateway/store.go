@@ -23,7 +23,7 @@ var gvr = schema.GroupVersionResource{Group: "externaldns.k8s.io", Version: "v1a
 const managedLabel = "rfc2136-gateway.example.org/managed"
 const maxTargets = 64
 
-var errOwnerBusy = errors.New("owner TXT limit reached")
+var errOwnerBusy = errors.New("TXT owner busy")
 
 type kubeStore struct {
 	resource              dynamic.ResourceInterface
@@ -105,7 +105,7 @@ func readValues(obj *unstructured.Unstructured, owner string) ([]string, error) 
 		return nil, fmt.Errorf("too many targets")
 	}
 	for _, v := range vs {
-		if !tokenPattern.MatchString(v) {
+		if !validToken(v) {
 			return nil, fmt.Errorf("invalid stored target")
 		}
 	}
@@ -126,6 +126,16 @@ func (s *kubeStore) observe(ctx context.Context, verb string, start time.Time, e
 		"verb", verb, "result", result, "duration_ms", float64(time.Since(start).Microseconds())/1000)
 }
 
+// A missing API route or proxy 404 does not confirm that cleanup succeeded.
+func endpointNotFound(err error, name string) bool {
+	var status apierrors.APIStatus
+	if !apierrors.IsNotFound(err) || apierrors.IsUnexpectedServerError(err) || !errors.As(err, &status) {
+		return false
+	}
+	d := status.Status().Details
+	return d != nil && d.Name == name && d.Group == gvr.Group && d.Kind == gvr.Resource
+}
+
 func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) error {
 	name := objectName(owner)
 	// API resourceVersion protects concurrent requests across replicas; retries reread the object.
@@ -136,7 +146,7 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 		start := time.Now()
 		obj, e := s.resource.Get(ctx, name, metav1.GetOptions{})
 		s.observe(ctx, "get", start, e)
-		if apierrors.IsNotFound(e) {
+		if endpointNotFound(e, name) {
 			values := transform(nil, ops)
 			if len(values) == 0 {
 				return nil
@@ -167,6 +177,13 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 			if readErr != nil {
 				return readErr
 			}
+			// A terminating object cannot retain even a repeated ADD.
+			if obj.GetDeletionTimestamp() != nil {
+				if len(transform(nil, ops)) != 0 {
+					return errOwnerBusy
+				}
+				return nil
+			}
 			values := transform(old, ops)
 			if err := s.checkTargetLimit(values); err != nil {
 				return err
@@ -181,7 +198,7 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 					Preconditions: &metav1.Preconditions{ResourceVersion: &rv, UID: &uid},
 				})
 				s.observe(ctx, "delete", start, e)
-				if e == nil || apierrors.IsNotFound(e) {
+				if e == nil || endpointNotFound(e, name) {
 					return nil
 				}
 				if !apierrors.IsConflict(e) {
@@ -197,7 +214,7 @@ func (s *kubeStore) apply(ctx context.Context, owner string, ops []operation) er
 				if e == nil {
 					return nil
 				}
-				if !apierrors.IsConflict(e) && !apierrors.IsNotFound(e) {
+				if !apierrors.IsConflict(e) && !endpointNotFound(e, name) {
 					return e
 				}
 			}
